@@ -1,0 +1,3 @@
+# extra packages for the archived MuJoCo experiment (on top of environment.yml)
+mujoco>=3.2
+torch

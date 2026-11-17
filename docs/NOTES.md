@@ -1,0 +1,141 @@
+# Notes
+
+## Background (context only; this demo does not replicate it)
+
+This is a learning demo. The study below motivated the topic, and the demo borrows its framing (rigid versus flexible
+link) but none of its parameters or results.
+
+Hudhud Mughrabi, Schulz, Faulkner, Seifi, Kuchenbecker (MPI-IS Haptic Intelligence),
+"Enhancing quadruped guidance through a flexible physical link". 3-page poster, ICRA 2026 workshop
+*Bridging the Gap between Robot Learning and HRI*. OpenReview forum id `ZzaTSMaEoN`.
+
+**Verified (abstract only; the full text is private):**
+- Compared a custom **flexible stick** with a **rigid stick** for guiding a blindfolded person with a knee-height quadruped.
+- Task: **in-place turns**. Participants: **8 blindfolded adults** (preliminary results).
+- Flexible stick lowered the human's task workload and the robot's energy use. Turn speed was almost identical.
+
+**Not verified (do not cite as fact):** the robot model, stick material and dimensions, sensors, the robot controller,
+the workload instrument, how energy was measured, turn angle, and any numbers (including any energy-reduction percentage).
+
+## Design decisions
+
+| Decision | Choice | Reason |
+|---|---|---|
+| Simulator | Isaac Sim 6.1 (PhysX), headless | Ships a working Go2 velocity policy. A MuJoCo port of that policy fell during forward walking (see Archived experiment) |
+| Robot and controller | Go2 flat-terrain policy bundled with Isaac Sim, driven by a body-velocity command `(vx, vy, wz)` | Legged from the start, so robot energy is measurable |
+| Link model | Lumped 6-DoF spring-damper between the harness and the handle (decided in M2) | Compact and gives the handle wrench directly |
+| Human | Second-order follower with tunable reaction stiffness | Simple, parametric, honest about being a model |
+| Verification | Every locomotion run can record a headless video | Visual check next to the numbers |
+| Environments | `go2-stick` conda env for analysis and tests; an Isaac Sim 6.1 env for simulation | Isaac Sim is large, so the analysis code stays installable without it |
+
+## Go2 policy (from its IO descriptor and env config)
+
+| Item | Value |
+|---|---|
+| Observation | 48 values: base lin vel, base ang vel, projected gravity, command, joint pos (rel. default), joint vel, last action |
+| Action | 12 joint-position targets: `q* = default + 0.25 · a` |
+| Actuation | PD, Kp 25, Kd 0.5, DC-motor limit 23.5 N·m, 30 rad/s |
+| Rates | physics 0.005 s, policy every 4 ticks (50 Hz) |
+| Trained command range | vx, vy, wz each in [-1, 1] |
+
+## Isaac Sim time base (pitfall)
+
+`World.step()` advances one physics tick (0.005 s) with `render=False` but one full render period (0.02 s, four
+ticks) with `render=True`. `Go2Session.step()` hides this: one call is always one policy period of 0.02 s.
+
+## Locomotion findings (Isaac Sim, 8 s runs after a 2 s settle)
+
+| Command (vx, vy, wz) | Measured | Result |
+|---|---|---|
+| stand | 0 | stable |
+| forward (0.5, 0, 0) | 0.52 m/s | tracks |
+| lateral (0, 0.3, 0) | 0.31 m/s | tracks |
+| arc (0.4, 0, 0.4) | (0.40, 0.37) | tracks |
+| turn (0.2, 0, 0.8) | (0.18, 0.65) | tracks, about 20% yaw shortfall |
+| in-place left (0, 0, 1.0) | 0.95 rad/s | tracks |
+| in-place right (0, 0, -1.0) | about 0 | **freezes** |
+
+The policy has a dead zone for turning at low forward speed: it tracks for a while, then settles into a frozen stand
+and stops responding (rates drop to exactly zero; the robot does not fall).
+- In-place left at 0.5 and 0.8 rad/s freezes within 1-4 s. At 1.0 rad/s it holds.
+- Right turns hold only with forward speed of about 0.2-0.3 m/s or more (`(0.3, 0, -0.8)` tracks at -0.81).
+- `(0.1, 0, -0.8)` and `(-0.2, 0, -0.8)` freeze.
+
+**Consequence for scenarios:** turns are run as turning-while-walking at 0.3 m/s or more, which also matches guided
+walking. A true in-place turn is only available as a left turn at 1.0 rad/s. Decision recorded in TASKS.md (M6).
+
+## Link model (`link/stick.py`)
+
+- The stick is a 3-axis spring-damper. Its rest handle point is fixed in the robot's base frame: the harness is on the
+  back (0, 0, 0.08 m) and the handle rests 0.5 m behind and 0.3 m above it (0.58 m long).
+- A hand displaced from the rest point is pulled back by `-(K δ + C δ̇)` along the base axes. The robot receives the
+  equal and opposite force, applied at the rest point on the base link every physics tick, so it also feels the
+  lever-arm moment. The handle and mount wrenches are logged.
+- Flexible defaults: k = (300, 150, 300) N/m, c = (8, 6, 8) N s/m. Rigid: k = 5000 N/m, c = 15 N s/m.
+- **Explicit-coupling stability:** the force acts through a long lever on a light trunk (inertia about 0.1 kg m^2) at a
+  5 ms step. Rigid damping of 60 N s/m made the robot chatter at 16 rad/s rms with 400 N damper forces, so rigid uses
+  15. `StickParams.explicit_stable()` encodes the bound `c L² dt / I < 1` and `k L² dt² / I < 1` and is unit tested.
+- Limitation: translation only. The stick does not transmit torque about the handle, and it has no mass of its own.
+
+## M2 findings (standing swing and walking follow, hand position prescribed)
+
+| Test | Flexible | Rigid |
+|---|---|---|
+| Swing, fitted force-vs-displacement slope | -156 N/m (set 150) | -5001 N/m (set 5000) |
+| Swing, force symmetry (peak +/-) | 1.06 | not meaningful at 5 mm |
+| Follow at 0.4 m/s: rms / peak handle force | 9.2 / 15.1 N | 17.4 / 43.6 N |
+
+Early, and not a comparison of human experience: the hand is a perfect position source, so it is infinitely stiff.
+M3 replaces it with a follower model that can yield.
+
+## Admittance law
+
+`M·dv + D·v = F_ext − F_ref`, then `v_cmd = v_path + v`. Add a stiffness term `K` for full impedance.
+Safety: clamp `v_cmd`; stop the robot when handle force exceeds a threshold. The clamp must also keep the command out
+of the policy's low-speed dead zone while turning.
+
+## Metrics (proxies)
+
+| Quantity | Definition |
+|---|---|
+| Handle force | Peak and RMS of the handle wrench |
+| Hand jerk | RMS of the third derivative of hand position |
+| Lag | Delay between robot heading change and hand heading change |
+| Robot energy | `Σ max(0, τ·q̇)·dt` over the 12 leg joints (efforts read from the articulation) |
+| Guidance quality | Hand path error, turn completion time |
+| Safety | Max handle force, force-limit trips |
+
+Report means with 95% confidence intervals across seeds.
+
+## Assumptions log
+
+Every parameter that is a guess rather than a measurement goes here.
+
+| Parameter | Value | Source |
+|---|---|---|
+| Settle time before each run | 2 s at zero command | Policy reaches its stand pose in about 1 s |
+| Tracking camera | 2 m behind-left, 1 m up, 640x480 | Verification videos only |
+| Stick parameters | (none yet) | M2 |
+
+## Decision log
+
+- **Cyberwave SDK** (`cyberwave` 0.7.5): its locomotion calls publish velocity commands over MQTT to the Cyberwave
+  platform. No gait controller or policy ships in the package; a `unitree/go2` twin runs on their service (API key
+  required) and cannot carry our stick. Kept as a possible optional adapter, pending the challenge rules.
+- **Isaac Lab Go2 tasks** (`Isaac-Velocity-{Flat,Rough}-Unitree-Go2-v0`) exist locally, but no trained checkpoint does.
+  Unitree's `unitree_rl_gym` and `unitree_rl_lab` ship no Go2 weights.
+- **Isaac Sim bundled policy**: `isaacsim.robot.policy.examples` provides `get_go2_spec()` (PhysX and Newton variants).
+  Weights are fetched by Isaac Sim itself from the NVIDIA assets store.
+- **Simulator choice**: Isaac Sim, after the MuJoCo port below failed to walk forward.
+
+## Archived experiment: MuJoCo sim-to-sim
+
+Code and videos are in `experiments/mujoco_sim2sim/`. The policy ran in MuJoCo (Menagerie Go2) with joint-order
+remap, PD torque loop and Isaac's motor limits. Results: stand and lateral walking worked, in-place yaw tracked poorly,
+and forward and arc walking fell within about 1-3 s (nose dive, front legs folding), while the same commands are
+stable for 8 s in Isaac.
+
+Ruled out: joint order and signs, mass and CoM (base, hip, thigh match Isaac's USD; calf 0.19 kg heavier in total),
+rigid-body contacts (only the feet touch the floor), foot solimp, timestep, contact cone, torque limits. Foot friction
+and `condim` change survival time (1 s to 8 s) without good tracking. Not resolved; the policy appears to rely on
+PhysX contact behaviour.

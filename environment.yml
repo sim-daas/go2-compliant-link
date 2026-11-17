@@ -1,0 +1,14 @@
+name: go2-stick
+channels: [conda-forge]
+dependencies:
+  - python=3.11
+  - pip
+  - pip:
+      - numpy
+      - scipy
+      - pandas
+      - matplotlib
+      - imageio
+      - imageio-ffmpeg
+      - pytest
+      - -e .
