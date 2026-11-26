@@ -115,7 +115,14 @@ Every parameter that is a guess rather than a measurement goes here.
 |---|---|---|
 | Settle time before each run | 2 s at zero command | Policy reaches its stand pose in about 1 s |
 | Tracking camera | 2 m behind-left, 1 m up, 640x480 | Verification videos only |
-| Stick parameters | (none yet) | M2 |
+| Stick parameters | flexible k=(300,150,300) N/m, c=(8,6,8); rigid k=5000, c=15 | M2, guesses |
+| Human hand | 2 kg, zeta 0.7, reaction stiffness 100-2000 N/m (sweep) | M3, guesses |
+| Hand tremor | white force, 0.5 N std per physics tick, seeded | M4. Larger values (4 N) make jerk noise-dominated |
+| Walking-turn scenario | 0.4 m/s, 0.5 rad/s, 90 degrees, 1.5 s lead-in, 2 s tail; open-loop command | M4. `turn_time` is measured from scenario start, so it includes the lead-in |
+| Human turn lateness | uniform 0-0.5 s per seed, same draw for every link (paired) | M5. Gives the seeds a real source of variation |
+| Admittance gains | surge M 10 kg, D 50 N s/m; yaw M 1, D 10 (gain x2 from the M5 first guess, picked on seeds 0-2); clamps 0.3 m/s and 0.5 rad/s; stop at 40 N; turn speed floor 0.25 m/s | M5, untuned first guesses |
+| Intended hand path | stick rest point carried along the nominal unicycle trajectory | M4 |
+| Lag | cross-correlation of robot yaw and the hand-to-robot bearing | M4. Resolution is one policy step (0.02 s) |
 
 ## Decision log
 
@@ -139,3 +146,44 @@ Ruled out: joint order and signs, mass and CoM (base, hip, thigh match Isaac's U
 rigid-body contacts (only the feet touch the floor), foot solimp, timestep, contact cone, torque limits. Foot friction
 and `condim` change survival time (1 s to 8 s) without good tracking. Not resolved; the policy appears to rely on
 PhysX contact behaviour.
+
+## M5 results (walking 90-degree turn, human stiffness 300 N/m, 5 seeds, mean ± 95% CI)
+
+| Link | Left RMS force N | Left jerk m/s^3 | Left energy J | Right RMS force N |
+|---|---|---|---|---|
+| rigid | 12.4 ± 1.9 | 62.9 ± 1.4 | 223.0 ± 2.1 | 13.1 ± 1.8 |
+| passive flexible | 7.6 ± 1.4 | 20.7 ± 0.5 | 225.3 ± 1.5 | 9.2 ± 1.8 |
+| flexible + admittance | 7.4 ± 0.7 | 20.8 ± 0.7 | 220.3 ± 2.3 | 7.5 ± 0.9 |
+
+- Rigid versus flexible is the clear effect: about 40% less RMS force and 3x less hand jerk. Energy and turn time barely change, which echoes the shape of the reported study result (workload down, speed almost equal), though this is a model, not a replication.
+- Admittance versus passive flexible is marginal: force differences overlap within the intervals (right turn is closest to separating), energy is about 2% lower on the left turn. Gains are untuned, so do not read this as the controller's limit.
+- Stiffness sweep: force rises with stiffness (k x0.5: 5.6 N, x1: 7.6 N, x2: 9.7 N on the left turn). Damping x0.5 or x2 mainly moves jerk (19.7 to 23.4).
+- No falls and no force-limit trips in any run, so the stop logic is only covered by unit tests.
+
+## M6 results (human stiffness 300 N/m, seeds 5-9 chosen after tuning, mean ± 95% CI)
+
+| Scenario | Link | RMS force N | Hand jerk m/s^3 | Energy J | Turn achieved (fraction of 90 deg) |
+|---|---|---|---|---|---|
+| walk turn L | rigid | 11.1 ± 0.8 | 62.6 | 221.6 | 1.22 |
+| | passive flexible | 6.8 ± 0.6 | 21.4 | 224.9 | 1.10 |
+| | admittance | 7.1 ± 0.3 | 21.5 | 220.3 | **1.61** |
+| walk turn R | rigid | 12.0 ± 0.8 | 61.1 | 224.6 | 1.28 |
+| | passive flexible | 8.1 ± 0.8 | 21.8 | 226.9 | 1.19 |
+| | admittance | 6.6 ± 0.3 | 22.1 | 219.8 | **1.55** |
+| in-place L (1.0 rad/s) | rigid | 5.0 ± 0.9 | 63.8 | 45.6 | 0.82 |
+| | passive flexible | 3.0 ± 1.2 | 35.3 | 43.3 | 0.82 |
+| | admittance | 4.6 ± 1.0 | 33.6 | 39.1 | 0.79 |
+
+- **Rigid vs flexible holds up on fresh seeds and in the in-place turn:** 35-40% less force on walking turns, about 3x less
+  jerk on walking turns and about 2x on the in-place turn. At human stiffness 100 / 300 / 1000 N/m the rigid walking-turn
+  force is 5.8 / 11.1 / 19.6 N against 4.0 / 6.8 / 9.3 N for the flexible stick, so the benefit grows with a stiffer hand.
+- **Admittance over-turns the heading.** It ends the walking turn 55-60% past the commanded 90 degrees (passive: 10-20%).
+  Its lower force, lower energy and shorter turn time partly come from that, so they are not a clean win. Cause: a human who
+  takes the corner late leaves a lasting sideways offset; the yaw channel yields to the resulting moment and has no
+  restoring term. Adding restoring stiffness (`impedance`, yaw K of 5, 10 and 20 N m/rad, seeds 0-2) did not fix it
+  (turn fraction 1.3-1.5) and raised force slightly. Needs a redesign, not more gain tuning.
+- **In-place turn:** every link completes only 80% of 90 degrees in the time allowed. The policy tracks about 0.95 rad/s after a start-up lag; `turn_time` is blank because the 95% mark is never reached.
+- **Force-limit stop is exercised in simulation** (trips = 1 at an 8 N limit), but a hard stop to zero command while the
+  human keeps walking made 3 of 6 walking runs fall (peak force 55 N). The default 40 N limit never tripped. A real stop
+  needs a ramped deceleration.
+- Right in-place turns are not run: the policy freezes on them (see Go2 policy section).

@@ -23,24 +23,27 @@ Ordered milestones. Each is done only when its exit check passes.
 - [x] Exit check: swing slope matches the set stiffness, symmetric force, stick visible in video (`scripts/m2_check.py`)
 
 ## M3. Simulated human
-- [ ] Second-order hand follower with reaction-stiffness parameter
-- [ ] Exit check: step response matches the configured lag
+- [x] Second-order hand follower with reaction-stiffness parameter
+- [x] Exit check: step response matches the configured lag
 
 ## M4. Metrics and runner
-- [ ] Logger for force, hand kinematics, joint effort and velocity
-- [ ] Metric functions with unit tests (jerk, lag, energy, path error)
-- [ ] `run_all.py`: conditions x human-resistance settings x seeds, writes CSV
+Exit check: `pytest` passes (31 tests) and `scripts/run_all.py` writes a CSV (smoke run in `results/m4_smoke`). Sim check of the yielding human: `scripts/m3_check.py`.
+- [x] Logger for force, hand kinematics, joint effort and velocity
+- [x] Metric functions with unit tests (jerk, lag, energy, path error)
+- [x] `run_all.py`: conditions x human-resistance settings x seeds, writes CSV
 
 ## M5. Link controllers
-- [ ] Rigid and passive-flexible conditions (stiffness and damping sweep)
-- [ ] Admittance controller with clamps, force-limit stop, and a floor on turning forward speed
-- [ ] Exit check: turn results for all three link types, with confidence intervals
+Exit check met: 70 runs (`results/m5/`, table in `results/m5/summary.md`), no falls, no force-limit trips. Admittance gains are untuned first guesses.
+- [x] Rigid and passive-flexible conditions (stiffness and damping sweep)
+- [x] Admittance controller with clamps, force-limit stop, and a floor on turning forward speed
+- [x] Exit check: turn results for all three link types, with confidence intervals
 
 ## M6. Scenarios
+Required items done: 135 final runs in `results/m6/` (fresh seeds 5-9, summary in `results/m6/summary.md`); tuning runs in `results/m6_tune*`. Optional items not started. Open design issue: admittance over-turns the heading, see NOTES.md.
 Decision recorded: the primary turn is **turning while walking** (forward speed 0.3 m/s or more), because the bundled
 policy freezes at low-speed in-place turns. A left in-place turn at 1.0 rad/s is also run for reference.
-- [ ] Walking 90-degree turn, both directions, all conditions
-- [ ] Left in-place turn at 1.0 rad/s
+- [x] Walking 90-degree turn, both directions, all conditions
+- [x] Left in-place turn at 1.0 rad/s
 - [ ] Optional: sudden stop, S-curve, pre-shaped turn cues
 - [ ] Optional: train a Go2 policy with in-place turn coverage in Isaac Lab (removes the restriction)
 

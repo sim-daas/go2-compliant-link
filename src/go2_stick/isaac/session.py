@@ -162,6 +162,8 @@ class Go2Session:
         self._base_rigid.apply_forces_and_torques_at_pos(
             forces=res.force_on_robot[None], positions=res.rest_point[None]
         )
+        if hasattr(self.hand, "observe"):  # a reactive hand (SimulatedHuman) feels the stick force next tick
+            self.hand.observe(res.force_on_hand)
         self._last_link = (s.t, np.asarray(p_h, float), res)
 
     def _make_viz(self) -> None:
