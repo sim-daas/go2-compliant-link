@@ -17,14 +17,17 @@ from go2_stick.control.links import parse_link
 from go2_stick.human.follower import HumanParams, SimulatedHuman
 from go2_stick.link.stick import StickLink
 from go2_stick.logger import RunLogger
-from go2_stick.scenarios import delayed, inplace_turn, intended_hand_path, walk_straight, walk_turn
+from go2_stick.scenarios import (delayed, inplace_turn, intended_hand_path, nominal_trajectory, s_curve, sudden_stop,
+                                 walk_straight, walk_turn)
 
 SETTLE_S, DT = 2.0, 0.02
 MAX_TURN_DELAY = 0.5  # s: each seed draws a late-turn offset in [0, MAX_TURN_DELAY]; the same draw is used for every link
 SCENARIOS = {"walk_straight": lambda: walk_straight(), "walk_turn_L": lambda: walk_turn(1), "walk_turn_R": lambda: walk_turn(-1),
-             "inplace_turn_L": lambda: inplace_turn(1)}  # right in-place turns freeze the policy, so only left is offered
+             "inplace_turn_L": lambda: inplace_turn(1),  # right in-place turns freeze the policy, so only left is offered
+             "inplace_turn_R": lambda: inplace_turn(-1),  # only with a policy trained in training/ (--policy-run)
+             "sudden_stop": lambda: sudden_stop(), "s_curve": lambda: s_curve()}
 COLS = ["scenario", "link", "human_k", "seed", "fell", "rms_force", "peak_force", "hand_jerk", "lag", "energy",
-        "hand_path_err", "turn_time", "turn_frac", "trips", "human_delay", "duration"]
+        "hand_path_err", "turn_time", "turn_frac", "heading_err", "stop_dist", "trips", "human_delay", "duration"]
 
 
 def run_one(sim, scenario, link_name, human_k, seed, noise, video=None):
@@ -63,6 +66,8 @@ def run_one(sim, scenario, link_name, human_k, seed, noise, video=None):
     yaw = m.unwrap_yaw(a["yaw"])
     bearing = m.unwrap_yaw(np.arctan2(a["pos"][:, 1] - a["hand"][:, 1], a["pos"][:, 0] - a["hand"][:, 0]))
     f = m.force_norm(a["f_hand"])
+    t_nom, _, yaw_nom, _ = nominal_trajectory(sc, s.pos, yaw0)  # the robot's own plan (not delayed)
+    yaw_ref = np.interp(a["t"] - t0, t_nom, yaw_nom)
     row = dict(
         scenario=scenario, link=link_name, human_k="prescribed" if human_k is None else human_k, seed=seed, fell=int(fell),
         rms_force=m.rms(f), peak_force=f.max(), hand_jerk=m.jerk_rms(a["hand"], DT),
@@ -70,6 +75,8 @@ def run_one(sim, scenario, link_name, human_k, seed, noise, video=None):
         energy=m.energy(a["tau"], a["qd"], DT), hand_path_err=m.path_error(a["hand"], ref),
         turn_time=m.completion_time(a["t"], a["yaw"], sc.turn_angle) if sc.turn_angle else float("nan"),
         turn_frac=m.turn_fraction(a["yaw"], sc.turn_angle) if sc.turn_angle else float("nan"),
+        heading_err=m.heading_error(a["yaw"], yaw_ref),
+        stop_dist=m.stop_distance(a["t"], a["pos"], t0 + sc.stop_at) if sc.stop_at is not None else float("nan"),
         trips=ctrl.trips if ctrl else 0, human_delay=delay,
         duration=float(a["t"][-1] - a["t"][0]),
     )
@@ -88,6 +95,7 @@ def main() -> None:
     ap.add_argument("--seed-start", type=int, default=0, help="first seed; use fresh seeds for evaluation after tuning")
     ap.add_argument("--noise", type=float, default=0.5, help="hand tremor force std, N per physics tick")
     ap.add_argument("--video", action="store_true")
+    ap.add_argument("--policy-run", type=Path, help="Isaac Lab run folder of a policy trained in training/ (default: bundled)")
     a = ap.parse_args()
 
     csv_path = a.out / "runs.csv"
@@ -103,7 +111,7 @@ def main() -> None:
 
     from go2_stick.isaac.session import Go2Session
 
-    sim = Go2Session(video_size=(640, 480) if a.video else None)
+    sim = Go2Session(video_size=(640, 480) if a.video else None, policy_run=a.policy_run)
     with open(csv_path, "a", newline="") as f:
         w = csv.DictWriter(f, COLS)
         if new_file:

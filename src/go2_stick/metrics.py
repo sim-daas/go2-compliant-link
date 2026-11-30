@@ -71,6 +71,20 @@ def turn_fraction(yaw: np.ndarray, target: float) -> float:
     return float(abs(unwrap_yaw(yaw)[-1] - yaw[0]) / abs(target))
 
 
+def heading_error(yaw: np.ndarray, yaw_ref: np.ndarray) -> float:
+    """RMS difference (rad) between the robot's unwrapped heading and the planned heading, both relative to their start."""
+    a, b = unwrap_yaw(yaw), unwrap_yaw(yaw_ref)
+    return rms((a - a[0]) - (b - b[0]))
+
+
+def stop_distance(t: np.ndarray, pos: np.ndarray, t_stop: float) -> float:
+    """Horizontal distance (m) the robot travels from `t_stop` to the end of the run."""
+    i = int(np.searchsorted(t, t_stop))
+    if i >= len(t):
+        return float("nan")
+    return float(np.linalg.norm(pos[-1, :2] - pos[i, :2]))
+
+
 def mean_ci95(x: np.ndarray) -> tuple[float, float]:
     """Mean and 95% confidence half-width (Student t) across seeds; half-width is nan for fewer than 2 samples."""
     x = np.asarray(x, float)

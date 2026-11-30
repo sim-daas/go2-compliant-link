@@ -64,3 +64,12 @@ def test_mean_ci95():
 def test_turn_fraction():
     yaw = np.linspace(0, 0.75, 50)
     assert np.isclose(m.turn_fraction(yaw, 1.5), 0.5) and np.isclose(m.turn_fraction(-yaw, -1.5), 0.5)
+
+
+def test_heading_error_and_stop_distance():
+    from go2_stick.metrics import heading_error, stop_distance
+    yaw = np.linspace(0, 1, 50)
+    assert np.isclose(heading_error(yaw + 0.3, yaw), 0.0) and np.isclose(heading_error(2 * yaw, yaw), np.sqrt(np.mean(yaw**2)))
+    t = np.arange(100) * 0.1
+    pos = np.c_[np.minimum(t, 5.0), np.zeros(100), np.zeros(100)]
+    assert np.isclose(stop_distance(t, pos, 4.0), 1.0) and np.isnan(stop_distance(t, pos, 20.0))

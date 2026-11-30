@@ -90,9 +90,13 @@ M3 replaces it with a follower model that can yield.
 
 ## Admittance law
 
-`M·dv + D·v = F_ext − F_ref`, then `v_cmd = v_path + v`. Add a stiffness term `K` for full impedance.
-Safety: clamp `v_cmd`; stop the robot when handle force exceeds a threshold. The clamp must also keep the command out
-of the policy's low-speed dead zone while turning.
+`M·dv + D·v + K·x = F_ext − F_ref` (x integrates v), then `v_cmd = v_path + v`. Implemented in
+`control/admittance.py` with two channels: surge (stick force along the robot's forward axis, adds to vx) and yaw
+(stick moment about the vertical axis, adds to wz). `admittance` uses K = 0; `impedance` uses K = 50 N/m and
+10 N m/rad so offsets relax back to the planned path.
+Safety: clamp the admittance velocities and the final command; keep forward speed at 0.25 m/s or more while turning
+along a forward-moving path (policy dead zone); latched stop at a handle-force limit (40 N), released below half of it.
+Known issue (M6): the yaw channel over-turns the heading when the human takes the corner late. See M6 results.
 
 ## Metrics (proxies)
 
@@ -102,7 +106,7 @@ of the policy's low-speed dead zone while turning.
 | Hand jerk | RMS of the third derivative of hand position |
 | Lag | Delay between robot heading change and hand heading change |
 | Robot energy | `Σ max(0, τ·q̇)·dt` over the 12 leg joints (efforts read from the articulation) |
-| Guidance quality | Hand path error, turn completion time |
+| Guidance quality | Hand path error, turn completion time, RMS heading error from the robot's planned heading, stop distance (robot travel after the stop command) |
 | Safety | Max handle force, force-limit trips |
 
 Report means with 95% confidence intervals across seeds.
@@ -187,3 +191,48 @@ PhysX contact behaviour.
   human keeps walking made 3 of 6 walking runs fall (peak force 55 N). The default 40 N limit never tripped. A real stop
   needs a ramped deceleration.
 - Right in-place turns are not run: the policy freezes on them (see Go2 policy section).
+
+## M6 optional scenarios (human stiffness 300 N/m, seeds 5-9, mean ± 95% CI; full table `results/m6b/summary.md`)
+
+Sudden stop: walk 3 s at 0.4 m/s, one 0.3 s step at half speed, then zero command for 3 s. S-curve: 60° left then
+60° right at 0.5 rad/s while walking 0.4 m/s. The person's late reaction (0-0.5 s per seed) delays the stop or both
+bends. `delayed()` now handles any lead / manoeuvre... / tail shape.
+
+| Scenario | Link | RMS force N | Peak force N | Hand jerk m/s^3 | Heading error rad | Stop distance m |
+|---|---|---|---|---|---|---|
+| sudden stop | rigid | 8.1 ± 0.2 | 11.9 ± 1.4 | 43.2 | 0.01 | 0.07 ± 0.03 |
+| | passive flexible | 5.4 ± 0.8 | 7.0 ± 1.5 | 18.1 | 0.03 | 0.06 ± 0.02 |
+| | admittance | 5.0 ± 0.3 | 6.6 ± 0.4 | 18.1 | 0.00 | 0.09 ± 0.03 |
+| S-curve | rigid | 9.6 ± 0.2 | 18.5 ± 3.5 | 70.8 | 0.09 ± 0.03 | |
+| | passive flexible | 6.0 ± 0.2 | 9.2 ± 1.5 | 26.6 | 0.04 ± 0.02 | |
+| | admittance | 7.7 ± 0.4 | 16.6 ± 2.0 | 26.8 | 0.44 ± 0.04 | |
+
+- Rigid vs flexible holds in both: 33-38% less RMS force, 2.4-2.7x less jerk. No falls, no force-limit trips (peak
+  forces stay below 32 N at every hand stiffness).
+- Admittance in the S-curve is the clearest failure so far: it keeps yawing into the first bend and then works against
+  the reversal, ending 0.44 rad (25°) off the plan with nearly double the passive stick's peak force. At hand stiffness
+  1000 N/m its peak force (31.5 N) exceeds the rigid stick's (29.3 N). The same missing heading-restoring behaviour as
+  the walking turns.
+- Sudden stop: admittance gives way to a person who keeps walking (about 9 cm of drift against 6-7 cm; intervals
+  overlap). Small here, but a guide that can be pushed past an obstacle is the wrong default. A stop-aware mode (surge
+  channel off or stiff while the plan says stop) is the obvious fix.
+
+## M7 outputs
+
+- `scripts/plots.py` -> `results/m7/{metrics,stiffness,traces}.png`; copies for the README in `docs/figures/`.
+  Heading error for the M6 runs (whose CSV predates the column) is recomputed from their logs.
+- `scripts/make_video.py` -> `results/m7/comparison.mp4` (copy in `docs/media/`): title card, one clip per link
+  (camera view plus a live force and heading trace, earlier links drawn faint), then all three side by side.
+  Same seed (5), hand stiffness 300 N/m and late-turn draw for every link.
+- Colours: rigid blue `#2a78d6`, flexible orange `#eb6834`, admittance aqua `#1baf7a` (palette checked for colour-vision
+  deficiency; aqua is below 3:1 contrast on the light background, so every figure has a legend).
+
+## In-place turn policy (prepared, not trained)
+
+`training/go2_turn_task.py` keeps the stock Isaac Lab Go2 flat task (same observation, action, rewards) and changes
+only the command sampler: 30% pure in-place turns (|wz| 0.3-1.0 rad/s, both signs), 15% slow walking turns (vx 0-0.3),
+the rest uniform with yaw as a direct rate instead of a heading controller. Command sampling checked on 20 000 draws
+(29.7% in place, 15.2% slow turns, half of each direction). An exported checkpoint loads through
+`Go2Session(policy_run=...)`, `run_all.py --policy-run` and `m1_check.py --policy-run --turns`; `inplace_turn_R` is
+available in `run_all.py` for that policy. Not trained yet because the GPU was busy with another job; steps in
+`training/README.md`.

@@ -18,6 +18,7 @@ class Scenario:
     name: str
     segments: tuple[tuple[float, float, float, float], ...]  # (duration s, vx, vy, wz)
     turn_angle: float = 0.0  # signed total yaw change, rad (0 for straight)
+    stop_at: float | None = None  # time (s from start) at which the command stops, for stop scenarios
 
     @property
     def duration(self) -> float:
@@ -55,18 +56,31 @@ def inplace_turn(direction: int = 1, rate: float = 1.0, angle: float = np.pi / 2
                     turn_angle=d * angle)
 
 
+def sudden_stop(speed: float = 0.4, walk: float = 3.0, decel: float = 0.3, hold: float = 3.0) -> Scenario:
+    """Walk, then stop for an obstacle: one short half-speed step, then a zero command. The stop is unannounced."""
+    return Scenario("sudden_stop", ((walk, speed, 0.0, 0.0), (decel, speed / 2, 0.0, 0.0), (hold, 0.0, 0.0, 0.0)),
+                    stop_at=walk)
+
+
+def s_curve(speed: float = 0.4, rate: float = 0.5, angle: float = np.pi / 3, lead: float = 1.5, tail: float = 2.0) -> Scenario:
+    """Walk, turn left through `angle`, then right through `angle`, walk on. Net heading change is zero."""
+    dur = angle / rate
+    return Scenario("s_curve", ((lead, speed, 0.0, 0.0), (dur, speed, 0.0, rate), (dur, speed, 0.0, -rate), (tail, speed, 0.0, 0.0)))
+
+
 def delayed(sc: Scenario, delay: float) -> Scenario:
-    """The same scenario with the turn starting `delay` s later: a person who takes the corner late.
+    """The same scenario with every manoeuvre starting `delay` s later: a person who reacts late.
 
     The first segment is lengthened and the last shortened by `delay`, so the total duration is unchanged. Only valid
-    for scenarios shaped lead / turn / tail; a straight scenario is returned unchanged.
+    for scenarios shaped lead / manoeuvre... / tail; a single-segment (straight) scenario is returned unchanged.
     """
-    if len(sc.segments) != 3 or delay == 0.0:
+    if len(sc.segments) < 3 or delay == 0.0:
         return sc
-    (d0, *r0), turn, (d2, *r2) = sc.segments
-    if d2 < delay:
+    (d0, *r0), *mid, (dn, *rn) = sc.segments
+    if dn < delay:
         raise ValueError("delay longer than the tail segment")
-    return Scenario(sc.name, ((d0 + delay, *r0), turn, (d2 - delay, *r2)), sc.turn_angle)
+    stop = None if sc.stop_at is None else sc.stop_at + delay
+    return Scenario(sc.name, ((d0 + delay, *r0), *mid, (dn - delay, *rn)), sc.turn_angle, stop)
 
 
 def nominal_trajectory(sc: Scenario, pos0: np.ndarray, yaw0: float, dt: float = 0.02):

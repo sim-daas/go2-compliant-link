@@ -6,3 +6,6 @@ results/*
 !results/.gitkeep
 # private working brief, not part of the public project
 go2_stick_impedance_project.md
+
+# session handoff notes, local only
+handoff.md

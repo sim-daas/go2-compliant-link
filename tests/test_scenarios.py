@@ -1,7 +1,8 @@
 import numpy as np
 
 from go2_stick.link.stick import StickParams
-from go2_stick.scenarios import delayed, inplace_turn, intended_hand_path, nominal_trajectory, walk_straight, walk_turn
+from go2_stick.scenarios import (delayed, inplace_turn, intended_hand_path, nominal_trajectory, s_curve, sudden_stop,
+                                 walk_straight, walk_turn)
 
 
 def test_straight_goes_forward_at_speed():
@@ -48,3 +49,19 @@ def test_inplace_turn_stays_put_and_turns():
     sc = inplace_turn(1)
     _, pos, yaw, _ = nominal_trajectory(sc, np.zeros(3), 0.0)
     assert np.allclose(pos, 0) and np.isclose(yaw[-1], np.pi / 2, atol=0.02)
+
+
+def test_sudden_stop_halts_and_delay_moves_stop():
+    sc = sudden_stop(0.4, walk=3.0, decel=0.3, hold=3.0)
+    _, pos, _, vel = nominal_trajectory(sc, np.zeros(3), 0.0)
+    assert np.isclose(pos[-1, 0], 0.4 * 3.0 + 0.2 * 0.3, atol=0.02) and np.allclose(vel[-10:], 0)
+    d = delayed(sc, 0.4)
+    assert np.isclose(d.stop_at, 3.4) and np.isclose(d.duration, sc.duration) and d.command(3.2)[0] == 0.4
+
+
+def test_s_curve_returns_to_start_heading():
+    sc = s_curve(angle=np.pi / 3)
+    _, _, yaw, _ = nominal_trajectory(sc, np.zeros(3), 0.0)
+    assert np.isclose(yaw.max(), np.pi / 3, atol=0.03) and np.isclose(yaw[-1], 0.0, atol=0.03)
+    d = delayed(sc, 0.3)
+    assert len(d.segments) == 4 and np.isclose(d.duration, sc.duration)

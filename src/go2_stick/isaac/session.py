@@ -44,8 +44,28 @@ def quat_to_rot(q_wxyz: np.ndarray) -> np.ndarray:
     )
 
 
+def _policy_spec(get_go2_spec, policy_run):
+    """The bundled Go2 spec, or the same spec pointing at our own trained checkpoint (same 48-in / 12-out interface)."""
+    if policy_run is None:
+        return get_go2_spec()
+    import hashlib
+
+    from isaacsim.robot.policy.examples.spec import PolicyArtifact
+
+    run = Path(policy_run).resolve()
+    model = run / "exported" / "policy.pt"
+    files = (model, run / "params" / "env.yaml", run / "io_descriptors" / "IO_descriptors.yaml")
+    missing = [str(f) for f in files if not f.exists()]
+    if missing:
+        raise FileNotFoundError(f"policy run is missing {missing}; train with --export_io_descriptors and run play.py")
+    sha = hashlib.sha256(model.read_bytes()).hexdigest()  # our own file: the digest pins it against later changes
+    return get_go2_spec(engines={"physx": PolicyArtifact.from_files(*map(str, files), model_sha256=sha)}, name="go2_turn_in_place")
+
+
 class Go2Session:
-    def __init__(self, spawn=(0.0, 0.0, 0.5), video_size: tuple[int, int] | None = None):
+    def __init__(self, spawn=(0.0, 0.0, 0.5), video_size: tuple[int, int] | None = None, policy_run: str | Path | None = None):
+        """`policy_run` is an Isaac Lab RSL-RL run folder holding a policy trained by `training/` (exported with
+        play.py). None uses the policy bundled with Isaac Sim."""
         from isaacsim import SimulationApp
 
         self.app = SimulationApp({"headless": True})
@@ -64,7 +84,7 @@ class Go2Session:
         stage_utils.add_reference_to_stage(
             usd_path=root + "/Isaac/Environments/Grid/default_environment.usd", path="/World/ground"
         )
-        self.runner = RobotPolicyRunner(get_go2_spec(), prim_path="/World/Go2", position=list(spawn))
+        self.runner = RobotPolicyRunner(_policy_spec(get_go2_spec, policy_run), prim_path="/World/Go2", position=list(spawn))
         self.runner.spawn()
 
         self._rgb = None

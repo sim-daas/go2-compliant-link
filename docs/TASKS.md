@@ -5,7 +5,7 @@ Ordered milestones. Each is done only when its exit check passes.
 ## M0. Foundation
 - [x] Conda env `go2-stick` for analysis and tests
 - [x] Project layout, README, notes
-- [ ] Initial commit
+- [x] Initial commit
 
 ## M1. Legged locomotion backend (Isaac Sim)
 - [x] Reference: policy runs in MuJoCo (archived, see NOTES.md); simulator switched to Isaac Sim
@@ -39,19 +39,22 @@ Exit check met: 70 runs (`results/m5/`, table in `results/m5/summary.md`), no fa
 - [x] Exit check: turn results for all three link types, with confidence intervals
 
 ## M6. Scenarios
-Required items done: 135 final runs in `results/m6/` (fresh seeds 5-9, summary in `results/m6/summary.md`); tuning runs in `results/m6_tune*`. Optional items not started. Open design issue: admittance over-turns the heading, see NOTES.md.
+Required items done: 135 final runs in `results/m6/` (fresh seeds 5-9, summary in `results/m6/summary.md`); tuning runs in `results/m6_tune*`. Optional sudden stop and S-curve: 90 runs in `results/m6b/`. Open design issue: admittance over-turns the heading, see NOTES.md.
 Decision recorded: the primary turn is **turning while walking** (forward speed 0.3 m/s or more), because the bundled
 policy freezes at low-speed in-place turns. A left in-place turn at 1.0 rad/s is also run for reference.
 - [x] Walking 90-degree turn, both directions, all conditions
 - [x] Left in-place turn at 1.0 rad/s
-- [ ] Optional: sudden stop, S-curve, pre-shaped turn cues
+- [x] Optional: sudden stop and S-curve, all links, 3 hand stiffnesses, 5 seeds (heading error and stop distance metrics added)
+- [ ] Optional: pre-shaped turn cues
 - [ ] Optional: train a Go2 policy with in-place turn coverage in Isaac Lab (removes the restriction)
+  - [x] Task, launcher, deployment hook (`training/`, `Go2Session(policy_run=...)`, `--policy-run`)
+  - [ ] Train (waiting for a free GPU), export, pass `m1_check.py --turns`, rerun in-place turns both directions
 
 ## M7. Results
-- [ ] Plots: force, jerk, lag, energy by condition
-- [ ] 20-40 s comparison video with the force trace overlaid
-- [ ] README results section with the scope statement kept intact
+- [x] Plots: force, jerk, lag, energy by condition (`scripts/plots.py`, plus peak force, heading error, stiffness sweep, traces)
+- [x] 20-40 s comparison video with the force trace overlaid (`scripts/make_video.py`)
+- [x] README results section with the scope statement kept intact
 
 ## Stretch
-- [ ] ROS 2 wrapper publishing handle wrench and `cmd_vel`
+- [ ] ROS 2 wrapper publishing handle wrench and `cmd_vel` (dropped for now)
 - [ ] Optional Cyberwave adapter (check challenge rules first)
