@@ -12,6 +12,10 @@ The topic is inspired by current research on robotic guide dogs (see [docs/NOTES
 not replicate or reproduce any published study. It is built to understand the problem: legged locomotion under a
 velocity command, compliant links, force sensing and admittance control.
 
+[![Comparison video: rigid, passive flexible and admittance-controlled links in a walking turn](docs/media/comparison.png)](docs/media/comparison.mp4)
+
+*Click the image for the 36 s comparison video ([docs/media/comparison.mp4](docs/media/comparison.mp4)).*
+
 ## Scope (read this first)
 
 - A learning demo, simulation only. Nothing here is a research result.
@@ -124,7 +128,7 @@ What the runs show:
 - **Lag** is at or below one policy step (0.02 s) in walking turns, so it does not separate the links at this
   resolution.
 
-**Video** (`docs/media/comparison.mp4`, 36 s): the walking left turn with each link in turn, a live trace of
+**Video** ([docs/media/comparison.mp4](docs/media/comparison.mp4), 36 s): the walking left turn with each link in turn, a live trace of
 handle force and heading next to the camera view, then all three side by side.
 
 ## Status
