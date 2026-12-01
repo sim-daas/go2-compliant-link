@@ -27,7 +27,7 @@ Ordered milestones. Each is done only when its exit check passes.
 - [x] Exit check: step response matches the configured lag
 
 ## M4. Metrics and runner
-Exit check: `pytest` passes (31 tests) and `scripts/run_all.py` writes a CSV (smoke run in `results/m4_smoke`). Sim check of the yielding human: `scripts/m3_check.py`.
+Exit check: `pytest` passes (31 tests at the time; 50 now) and `scripts/run_all.py` writes a CSV (smoke run in `results/m4_smoke`). Sim check of the yielding human: `scripts/m3_check.py`.
 - [x] Logger for force, hand kinematics, joint effort and velocity
 - [x] Metric functions with unit tests (jerk, lag, energy, path error)
 - [x] `run_all.py`: conditions x human-resistance settings x seeds, writes CSV

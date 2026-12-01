@@ -30,10 +30,21 @@ conda activate go2-stick
 pytest
 ```
 
-Simulation needs an Isaac Sim 6.1 environment (pip install, NVIDIA GPU):
+Simulation needs a separate Isaac Sim 6.1 environment: Linux, an NVIDIA RTX GPU (tested on an RTX A4000, 16 GB) and
+Python 3.12. The Go2 policy weights are downloaded by Isaac Sim on first use.
+
+```bash
+conda create -n isaac-go2 python=3.12 -y
+conda activate isaac-go2
+pip install "isaacsim[all,extscache]==6.1.0" --extra-index-url https://pypi.nvidia.com
+pip install numpy scipy pandas matplotlib imageio imageio-ffmpeg
+```
+
+Then, from the repo root in that environment:
 
 ```bash
 export PYTHONPATH=src
+export OMNI_KIT_ACCEPT_EULA=YES                 # accept the Isaac Sim EULA non-interactively
 python scripts/m1_check.py --video results/m1   # locomotion tracking table + videos
 python scripts/m2_check.py                      # stick link: swing and follow tests, videos + wrench CSVs
 python scripts/m3_check.py --no-video           # walking follow with a yielding simulated human
@@ -44,7 +55,7 @@ python scripts/run_all.py --out results/m6b --seeds 5 --seed-start 5 --scenarios
     --human-k 100 300 1000
 python scripts/summarize.py results/m6/runs.csv --md results/m6/summary.md   # mean ± 95% CI table (go2-stick env)
 python scripts/plots.py                          # figures -> results/m7 (go2-stick env)
-python scripts/make_video.py                     # comparison video -> results/m7/comparison.mp4
+python scripts/make_video.py                     # comparison video -> results/m7/comparison.mp4 (Isaac Sim env)
 ```
 
 A run takes about 15 s; the full M6 grid (135 runs) takes about 40 minutes. `run_all.py` skips runs already in
